@@ -1,0 +1,85 @@
+// Moksh
+
+// Clamp EXR Half Float
+__DEVICE__ float clamp_exr(float x) {
+  // NaN -> 0, Inf -> max finite (+/-65504)
+  if (isnan(x)) return 0.0f;
+  if (isinf(x)) return (x < 0.0f) ? -65504.0f : 65504.0f;
+  // clamp finite range
+  return _clampf(x, -65504.0f, 65504.0f);
+}
+__DEVICE__ float3 clamp_exr_3(float3 rgb) {
+  return make_float3(
+    clamp_exr(rgb.x), 
+    clamp_exr(rgb.y), 
+    clamp_exr(rgb.z)
+  );
+}
+
+// Log3G10 to Linear
+// https://docs.red.com/955-0187/PDF/915-0187%20Rev-C%20%20%20RED%20OPS%2C%20White%20Paper%20on%20REDWideGamutRGB%20and%20Log3G10.pdf
+__DEVICE__ float Log3G10_to_linear(float x) {
+  // Constants
+  const float a = 0.224282f;
+  const float b = 155.975327f;
+  const float c = 0.01f;
+  const float g = 15.1927f;
+  // Formula
+  if (x < 0.0f) {
+    return (x/g) - c;
+    }
+  return ((_exp10f(x/a)-1.0f) / b) - c;
+}
+__DEVICE__ float3 Log3G10_to_linear_3(float3 rgb) {
+  return make_float3(
+    Log3G10_to_linear(rgb.x), 
+    Log3G10_to_linear(rgb.y), 
+    Log3G10_to_linear(rgb.z)
+  );
+}
+
+// RED Wide Gamut RGB to Sony SGamut3Cine
+// https://www.colour-science.org:8010/apps/rgb_colourspace_transformation_matrix?input-colourspace=REDWideGamutRGB&output-colourspace=S-Gamut3.Cine&chromatic-adaptation-transform=CAT02&formatter=nuke&decimals=10
+__DEVICE__ float3 redWGrgb_to_sgamut3c(float3 out) {
+
+  //Compute matrix for desired gamut transform
+  float color_mat[3][3] = {
+    { 1.2238697941f, -0.2435581923f,  0.0196866336f},
+    { 0.0225955940f,  0.9793179728f, -0.0019131177f},
+    {-0.0346555028f, -0.2855777196f,  1.3202334009f},
+  };
+
+  //Matrix apply to rgb_linear
+  float r_d = out.x * color_mat[0][0] + out.y * color_mat [0][1] + out.z * color_mat[0][2];
+  float g_d = out.x * color_mat[1][0] + out.y * color_mat [1][1] + out.z * color_mat[1][2];
+  float b_d = out.x * color_mat[2][0] + out.y * color_mat [2][1] + out.z * color_mat[2][2];
+  
+  return make_float3(r_d, g_d, b_d);
+}
+
+// Linear to S-Log3
+// https://pro.sony/s3/cms-static-content/uploadfile/06/1237494271406.pdf
+__DEVICE__ float linear_to_slog3(float in) {
+  // Formula
+  if (in >= 0.01125f) {
+    return (420.0f + _log10f((in + 0.01f) / (0.18f + 0.01f)) * 261.5f) / 1023.0f;
+  }
+  return (in * (171.2102946929f - 95.0f) / 0.01125f + 95.0f) / 1023.0f;
+}
+__DEVICE__ float3 linear_to_slog3_3(float3 rgb) {
+  return make_float3(
+    linear_to_slog3(rgb.x), 
+    linear_to_slog3(rgb.y), 
+    linear_to_slog3(rgb.z)
+  );
+}
+
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B) {
+  float3 rgb = make_float3(p_R, p_G, p_B);
+  rgb = Log3G10_to_linear_3(rgb);
+  rgb = redWGrgb_to_sgamut3c(rgb);
+  rgb = clamp_exr_3(rgb);
+  rgb = linear_to_slog3_3(rgb);
+  return rgb;
+}
