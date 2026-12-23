@@ -1,0 +1,47 @@
+// Moksh
+
+// Clamp EXR Half Float
+__DEVICE__ float clamp_exr(float x) {
+  // treat NaN/Inf by mapping to max finite (±65504)
+  if (isnan(x)) return 0.0f;
+  if (isinf(x)) return (x < 0.0f) ? -65504.0f : 65504.0f;
+  // clamp finite range
+  return _clampf(x, -65504.0f, 65504.0f);
+}
+__DEVICE__ float3 clamp_exr(float3 rgb) {
+  return make_float3(
+    clamp_exr(rgb.x), 
+    clamp_exr(rgb.y), 
+    clamp_exr(rgb.z)
+  );
+}
+
+// Log3G10 to Linear
+// https://docs.red.com/955-0187/PDF/915-0187%20Rev-C%20%20%20RED%20OPS%2C%20White%20Paper%20on%20REDWideGamutRGB%20and%20Log3G10.pdf
+__DEVICE__ float Log3G10_to_linear(float x) {
+  // Constants
+  const float a = 0.224282f;
+  const float b = 155.975327f;
+  const float c = 0.01f;
+  const float g = 15.1927f;
+  // Formula
+  if (x < 0.0f) {
+    return (x/g) - c;
+    }
+  return ((_exp10f(x/a)-1.0f) / b) - c;
+}
+__DEVICE__ float3 Log3G10_to_linear(float3 rgb) {
+  return make_float3(
+    Log3G10_to_linear(rgb.x), 
+    Log3G10_to_linear(rgb.y), 
+    Log3G10_to_linear(rgb.z)
+  );
+}
+
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B) {
+  float3 rgb = make_float3(p_R, p_G, p_B);
+  rgb = Log3G10_to_linear(rgb);
+  rgb = clamp_exr(rgb);
+  return rgb;
+}
