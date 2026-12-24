@@ -1,0 +1,87 @@
+// Moksh
+
+// Clamp EXR Half Float
+__DEVICE__ float clamp_exr(float x) {
+  // NaN -> 0, Inf -> max finite (+/-65504)
+  if (isnan(x)) return 0.0f;
+  if (isinf(x)) return (x < 0.0f) ? -65504.0f : 65504.0f;
+  // clamp finite range
+  return _clampf(x, -65504.0f, 65504.0f);
+}
+__DEVICE__ float3 clamp_exr_3(float3 rgb) {
+  return make_float3(
+    clamp_exr(rgb.x), 
+    clamp_exr(rgb.y), 
+    clamp_exr(rgb.z)
+  );
+}
+
+// S-Log3 to Linear
+// https://pro.sony/s3/cms-static-content/uploadfile/06/1237494271406.pdf
+__DEVICE__ float slog3_to_linear(float in) {
+  // Formula
+  if (in >= (171.2102946929f / 1023.0f)) {
+    return _exp10f((in * 1023.0f - 420.0f) / 261.5f) * (0.18f + 0.01f) - 0.01f;
+  }
+  return (in * 1023.0f - 95.0f) * 0.01125f / (171.2102946929f - 95.0f);
+}
+__DEVICE__ float3 slog3_to_linear_3(float3 rgb) {
+  return make_float3(
+    slog3_to_linear(rgb.x), 
+    slog3_to_linear(rgb.y), 
+    slog3_to_linear(rgb.z)
+  );
+}
+
+// Sony SGamut3Cine to Arri Wide Gamut 3
+// Calculated from the published primaries (both D65, no chromatic adaptation needed)
+__DEVICE__ float3 sgamut3c_to_awg3(float3 out) {
+
+  //Compute matrix for desired gamut transform
+  float color_mat[3][3] = {
+    { 0.9744346386f,  0.0238023162f,  0.0017630452f},
+    {-0.0892258145f,  1.0712572755f,  0.0179685391f},
+    {-0.0353541978f,  0.0382260964f,  0.9971281013f},
+  };
+
+  //Matrix apply to rgb_linear
+  float r_d = out.x * color_mat[0][0] + out.y * color_mat [0][1] + out.z * color_mat[0][2];
+  float g_d = out.x * color_mat[1][0] + out.y * color_mat [1][1] + out.z * color_mat[1][2];
+  float b_d = out.x * color_mat[2][0] + out.y * color_mat [2][1] + out.z * color_mat[2][2];
+  
+  return make_float3(r_d, g_d, b_d);
+}
+
+// Linear to LogC3 (EI 800)
+__DEVICE__ float linear_to_logc3(float in) {
+  // Constants
+  const float cut = 0.010591f;
+  const float a = 5.555556f;
+  const float b = 0.052272f;
+  const float c = 0.247190f;
+  const float d = 0.385537f;
+  const float e = 5.367655f;
+  const float f = 0.092809f;
+  // Formula
+  if (in > cut) {
+    return c * _log10f(a * in + b) + d;
+  }
+  return e * in + f;
+}
+__DEVICE__ float3 linear_to_logc3_3(float3 rgb) {
+  return make_float3(
+    linear_to_logc3(rgb.x), 
+    linear_to_logc3(rgb.y), 
+    linear_to_logc3(rgb.z)
+  );
+}
+
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B) {
+  float3 rgb = make_float3(p_R, p_G, p_B);
+  rgb = slog3_to_linear_3(rgb);
+  rgb = sgamut3c_to_awg3(rgb);
+  rgb = clamp_exr_3(rgb);
+  rgb = linear_to_logc3_3(rgb);
+  return rgb;
+}
