@@ -1,0 +1,41 @@
+// Moksh
+
+// Clamp EXR Half Float
+__DEVICE__ float clamp_exr(float x) {
+  // NaN -> 0, Inf -> max finite (+/-65504)
+  if (isnan(x)) return 0.0f;
+  if (isinf(x)) return (x < 0.0f) ? -65504.0f : 65504.0f;
+  // clamp finite range
+  return _clampf(x, -65504.0f, 65504.0f);
+}
+__DEVICE__ float3 clamp_exr_3(float3 rgb) {
+  return make_float3(
+    clamp_exr(rgb.x), 
+    clamp_exr(rgb.y), 
+    clamp_exr(rgb.z)
+  );
+}
+
+// S-Log3 to Linear
+// https://pro.sony/s3/cms-static-content/uploadfile/06/1237494271406.pdf
+__DEVICE__ float slog3_to_linear(float in) {
+  // Formula
+  if (in >= (171.2102946929f / 1023.0f)) {
+    return _exp10f((in * 1023.0f - 420.0f) / 261.5f) * (0.18f + 0.01f) - 0.01f;
+  }
+  return (in * 1023.0f - 95.0f) * 0.01125f / (171.2102946929f - 95.0f);
+}
+__DEVICE__ float3 slog3_to_linear_3(float3 rgb) {
+  return make_float3(
+    slog3_to_linear(rgb.x), 
+    slog3_to_linear(rgb.y), 
+    slog3_to_linear(rgb.z)
+  );
+}
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B) {
+  float3 rgb = make_float3(p_R, p_G, p_B);
+  rgb = slog3_to_linear_3(rgb);
+  rgb = clamp_exr_3(rgb);
+  return rgb;
+}
